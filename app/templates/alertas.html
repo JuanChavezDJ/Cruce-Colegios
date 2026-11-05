@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titulo %}Alertas{% endblock %}
+{% block contenido %}
+<h1>Alertas de flujo vehicular</h1>
+<div class="filtros">
+  <a class="btn {{ '' if not estado else 'sec' }}" href="/alertas">Todas</a>
+  <a class="btn {{ '' if estado == 'activa' else 'sec' }}" href="/alertas?estado=activa">Activas</a>
+  <a class="btn {{ '' if estado == 'reconocida' else 'sec' }}" href="/alertas?estado=reconocida">Reconocidas</a>
+  <a class="btn {{ '' if estado == 'resuelta' else 'sec' }}" href="/alertas?estado=resuelta">Resueltas</a>
+</div>
+<div class="card">
+{% if alertas %}
+<table>
+  <tr><th>Fecha</th><th>Cámara</th><th>Regla</th><th>Observado / Umbral</th><th>Severidad</th><th>Estado</th>
+      {% if puede(user.rol.nombre, 'alertas.gestionar') %}<th>Acciones</th>{% endif %}</tr>
+  {% for a in alertas %}
+  <tr>
+    <td>{{ a.generada_en.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ a.camara.nombre }}</td><td>{{ a.umbral.nombre }}</td>
+    <td>{{ a.valor_observado }} / {{ a.valor_umbral }}</td>
+    <td><span class="badge {{ a.severidad }}">{{ a.severidad }}</span></td>
+    <td><span class="badge {{ a.estado }}">{{ a.estado }}</span></td>
+    {% if puede(user.rol.nombre, 'alertas.gestionar') %}
+    <td>
+      {% if a.estado == 'activa' %}<form class="inline" method="post" action="/alertas/{{ a.id }}/reconocer"><button class="mini">Reconocer</button></form>{% endif %}
+      {% if a.estado != 'resuelta' %}<form class="inline" method="post" action="/alertas/{{ a.id }}/resolver"><button class="mini sec">Resolver</button></form>{% endif %}
+    </td>{% endif %}
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="vacio">No hay alertas para mostrar.</p>{% endif %}
+</div>
+{% endblock %}

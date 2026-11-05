@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Configuración{% endblock %}
+{% block contenido %}
+<h1>Cámaras, zonas y umbrales</h1>
+
+<div class="card"><h2>Cámaras</h2>
+<table><tr><th>ID</th><th>Nombre</th><th>Ubicación</th><th>URL del stream</th></tr>
+{% for c in camaras %}<tr><td>{{ c.id }}</td><td>{{ c.nombre }}</td><td>{{ c.ubicacion or '' }}</td><td>{{ c.url_stream or '' }}</td></tr>{% endfor %}</table>
+<form class="form-fila" style="margin-top:12px" method="post" action="/admin/camaras">
+  <div><label>Nombre</label><input name="nombre" required></div>
+  <div><label>Ubicación</label><input name="ubicacion"></div>
+  <div><label>URL del stream</label><input name="url_stream" placeholder="http://192.168.x.x:8080/video"></div>
+  <button>Agregar cámara</button></form></div>
+
+<div class="card"><h2>Zonas de interés (ROI)</h2>
+<table><tr><th>ID</th><th>Cámara</th><th>Nombre</th><th>Tipo</th><th>Puntos</th></tr>
+{% for z in zonas %}<tr><td>{{ z.id }}</td><td>{{ z.camara.nombre }}</td><td>{{ z.nombre }}</td><td>{{ z.tipo }}</td><td>{{ z.poligono|length }}</td></tr>{% endfor %}</table>
+<form method="post" action="/admin/zonas" style="margin-top:12px">
+  <div class="form-fila">
+    <div><label>Cámara</label><select name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+    <div><label>Nombre</label><input name="nombre" required></div>
+    <div><label>Tipo</label><select name="tipo"><option>vehicular</option><option>peatonal</option></select></div>
+  </div>
+  <label style="margin-top:8px">Polígono (píxeles del video)</label>
+  <textarea name="poligono" rows="2">[[0,0],[1280,0],[1280,720],[0,720]]</textarea>
+  <button style="margin-top:8px">Agregar zona</button></form></div>
+
+<div class="card"><h2>Umbrales de alerta</h2>
+<table><tr><th>Nombre</th><th>Cámara</th><th>Ventana</th><th>Máx. vehículos</th><th>Severidad</th><th>Estado</th><th></th></tr>
+{% for u in umbrales %}<tr><td>{{ u.nombre }}</td><td>{{ u.camara.nombre }}</td><td>{{ u.ventana_minutos }} min</td><td>{{ u.max_vehiculos }}</td>
+<td><span class="badge {{ u.severidad }}">{{ u.severidad }}</span></td><td>{{ 'Activo' if u.activo else 'Inactivo' }}</td>
+<td><form method="post" action="/admin/umbrales/{{ u.id }}/toggle"><button class="mini sec">{{ 'Desactivar' if u.activo else 'Activar' }}</button></form></td></tr>{% endfor %}</table>
+<form class="form-fila" style="margin-top:12px" method="post" action="/admin/umbrales">
+  <div><label>Cámara</label><select name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+  <div><label>Zona</label><select name="zona_id"><option value="">Toda la cámara</option>{% for z in zonas %}<option value="{{ z.id }}">{{ z.nombre }}</option>{% endfor %}</select></div>
+  <div><label>Nombre</label><input name="nombre" required></div>
+  <div><label>Ventana (min)</label><input type="number" name="ventana_minutos" value="5" min="1" style="width:80px"></div>
+  <div><label>Máx. vehículos</label><input type="number" name="max_vehiculos" min="1" required style="width:100px"></div>
+  <div><label>Severidad</label><select name="severidad"><option>baja</option><option selected>media</option><option>alta</option></select></div>
+  <button>Agregar umbral</button></form></div>
+{% endblock %}

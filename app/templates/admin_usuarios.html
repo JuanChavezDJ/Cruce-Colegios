@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titulo %}Usuarios{% endblock %}
+{% block contenido %}
+<h1>Usuarios</h1>
+<div class="card"><h2>Nuevo usuario</h2>
+<form class="form-fila" method="post" action="/admin/usuarios">
+  <div><label>Nombre</label><input name="nombre" required></div>
+  <div><label>Correo</label><input name="email" type="email" required></div>
+  <div><label>Contraseña (mín. 6)</label><input name="password" type="password" minlength="6" required></div>
+  <div><label>Rol</label><select name="rol_id">{% for r in roles %}<option value="{{ r.id }}">{{ r.nombre }}</option>{% endfor %}</select></div>
+  <button>Crear</button>
+</form></div>
+<div class="card"><table>
+  <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Último acceso</th><th>Estado</th><th></th></tr>
+  {% for u in usuarios %}<tr><td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.rol.nombre }}</td>
+    <td>{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
+    <td>{{ 'Activo' if u.activo else 'Inactivo' }}</td>
+    <td><form method="post" action="/admin/usuarios/{{ u.id }}/toggle"><button class="mini sec">{{ 'Desactivar' if u.activo else 'Activar' }}</button></form></td></tr>{% endfor %}
+</table></div>
+{% endblock %}

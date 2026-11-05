@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}{% endblock %} · Seguridad Vial</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+{% set rol = user.rol.nombre %}
+<aside class="sidebar">
+  <div class="brand">🚸 Seguridad Vial<small>{{ colegio }}</small></div>
+  <nav>
+    {% if puede(rol, 'dashboard.ver') %}<a href="/dashboard" class="{{ 'on' if activo == 'dashboard' }}">Dashboard</a>{% endif %}
+    {% if puede(rol, 'alertas.ver') %}<a href="/alertas" class="{{ 'on' if activo == 'alertas' }}">Alertas</a>{% endif %}
+    {% if puede(rol, 'reportes.ver') %}<a href="/reportes" class="{{ 'on' if activo == 'reportes' }}">Reportes</a>{% endif %}
+    {% if puede(rol, 'validacion.ver') %}<a href="/validacion" class="{{ 'on' if activo == 'validacion' }}">Validación de conteo</a>{% endif %}
+    {% if puede(rol, 'admin.configuracion') %}<a href="/admin/configuracion" class="{{ 'on' if activo == 'config' }}">Cámaras y umbrales</a>{% endif %}
+    {% if puede(rol, 'admin.usuarios') %}<a href="/admin/usuarios" class="{{ 'on' if activo == 'usuarios' }}">Usuarios</a>{% endif %}
+  </nav>
+  <div class="user">{{ user.nombre }}<small>{{ rol }}</small>
+    <a href="/perfil">Mi perfil</a><a href="/logout">Salir</a></div>
+</aside>
+<main>
+  {% if msg %}<div class="msg">{{ msg }}</div>{% endif %}
+  {% block contenido %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

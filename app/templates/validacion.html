@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Validación{% endblock %}
+{% block contenido %}
+<h1>Validación: conteo manual vs. automático</h1>
+{% if puede(user.rol.nombre, 'validacion.gestionar') %}
+<div class="card"><h2>Registrar conteo manual</h2>
+<form class="form-fila" method="post" action="/validacion">
+  <div><label>Cámara</label><select name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+  <div><label>Inicio</label><input type="datetime-local" name="periodo_inicio" required></div>
+  <div><label>Fin</label><input type="datetime-local" name="periodo_fin" required></div>
+  <div><label>Vehículos contados a mano</label><input type="number" name="conteo_manual" min="0" required></div>
+  <div><label>Observaciones</label><input name="observaciones" maxlength="300"></div>
+  <button>Guardar</button>
+</form>
+<p class="vacio">El conteo automático se calcula solo, sumando lo que el sistema registró en ese período.</p></div>
+{% endif %}
+<div class="card"><h2>Resultados
+  {% if promedio is not none %}— precisión promedio:
+    <span class="{{ 'ok' if promedio >= meta else 'mal' }}">{{ promedio }} %</span> (meta ≥ {{ meta }} %){% endif %}</h2>
+{% if registros %}<table><tr><th>Período</th><th>Cámara</th><th>Manual</th><th>Automático</th><th>Precisión</th><th>Obs.</th></tr>
+{% for r in registros %}<tr>
+  <td>{{ r.periodo_inicio.strftime('%d/%m %H:%M') }} – {{ r.periodo_fin.strftime('%H:%M') }}</td><td>{{ r.camara.nombre }}</td>
+  <td>{{ r.conteo_manual }}</td><td>{{ r.conteo_automatico }}</td>
+  <td>{% if r.precision is not none %}<span class="{{ 'ok' if r.precision >= meta else 'mal' }}">{{ r.precision }} %</span>{% else %}—{% endif %}</td>
+  <td>{{ r.observaciones or '' }}</td></tr>{% endfor %}</table>
+{% else %}<p class="vacio">Aún no hay validaciones registradas.</p>{% endif %}</div>
+{% endblock %}

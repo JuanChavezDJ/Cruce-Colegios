@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Mi perfil{% endblock %}
+{% block contenido %}
+<h1>Mi perfil</h1>
+<div class="card"><p><b>{{ user.nombre }}</b><br>{{ user.email }} · rol: {{ user.rol.nombre }}</p>
+<h2>Cambiar contraseña</h2>
+<form class="form-fila" method="post" action="/perfil/password">
+  <div><label>Actual</label><input type="password" name="actual" required></div>
+  <div><label>Nueva (mín. 6)</label><input type="password" name="nueva" minlength="6" required></div>
+  <button>Actualizar</button></form></div>
+{% endblock %}

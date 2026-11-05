@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Reportes{% endblock %}
+{% block contenido %}
+<h1>Reportes de tránsito</h1>
+<form class="filtros" method="get" action="/reportes">
+  <div><label>Desde</label><input type="date" name="desde" value="{{ desde }}"></div>
+  <div><label>Hasta</label><input type="date" name="hasta" value="{{ hasta }}"></div>
+  <div><label>Cámara</label><select name="camara_id"><option value="">Todas</option>
+    {% for c in camaras %}<option value="{{ c.id }}" {{ 'selected' if camara_id == c.id }}>{{ c.nombre }}</option>{% endfor %}</select></div>
+  <button>Consultar</button>
+  {% if puede(user.rol.nombre, 'reportes.exportar') %}
+  <a class="btn sec" href="/reportes/exportar.csv?desde={{ desde }}&hasta={{ hasta }}{{ '&camara_id=%s' % camara_id if camara_id }}">Exportar CSV</a>{% endif %}
+</form>
+<div class="grid dos">
+  <div class="card"><h2>Detalle por hora</h2>
+  {% if filas %}<table><tr><th>Fecha</th><th>Hora</th><th>Cámara</th><th>Tipo</th><th>Total</th></tr>
+    {% for f in filas %}<tr><td>{{ f[0] }}</td><td>{{ f[1] }}</td><td>{{ f[2] }}</td><td>{{ f[3] }}</td><td>{{ f[4] }}</td></tr>{% endfor %}</table>
+    {% if truncado %}<p class="vacio">Se muestran las primeras 500 filas; el CSV incluye todo.</p>{% endif %}
+  {% else %}<p class="vacio">Sin datos en el período.</p>{% endif %}</div>
+  <div class="card"><h2>Total por día</h2>
+  <table>{% for d, t in por_dia %}<tr><td>{{ d }}</td><td><b>{{ t }}</b></td></tr>{% endfor %}
+    <tr><td><b>Total período</b></td><td><b>{{ total }}</b></td></tr></table></div>
+</div>
+{% endblock %}

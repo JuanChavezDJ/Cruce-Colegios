@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titulo %}Dashboard{% endblock %}
+{% block contenido %}
+<h1>Dashboard de tránsito</h1>
+<div class="filtros">
+  <div><label>Cámara</label>
+    <select id="f-camara"><option value="">Todas</option>
+      {% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+  <div><label>Fecha</label><input id="f-fecha" type="date" value="{{ hoy }}" max="{{ hoy }}"></div>
+</div>
+<div class="grid kpis">
+  <div class="kpi"><span>Vehículos del día</span><b id="k-total">0</b></div>
+  <div class="kpi"><span>Última hora</span><b id="k-hora">—</b></div>
+  <div class="kpi"><span>Hora pico</span><b id="k-pico">—</b></div>
+  <div class="kpi"><span>Peatones (est.)</span><b id="k-peatones">0</b></div>
+  <div class="kpi"><span>Alertas activas</span><b id="k-alertas">0</b></div>
+</div>
+<div class="grid dos">
+  <div class="card"><h2>Flujo vehicular por hora</h2><canvas id="g-horas" height="130"></canvas></div>
+  <div class="card"><h2>Por tipo de vehículo</h2><canvas id="g-tipos"></canvas></div>
+</div>
+{% if puede(user.rol.nombre, 'alertas.ver') %}
+<div class="card"><h2>Alertas activas</h2><div id="lista-alertas"></div>
+  <a class="btn sec" href="/alertas">Ver todas las alertas</a></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}
