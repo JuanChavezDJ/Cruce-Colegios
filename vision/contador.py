@@ -1,0 +1,176 @@
+"""Detecta y cuenta vehículos (YOLO + seguimiento) y, opcionalmente, envía los conteos al sistema.
+
+Ejecutar SIEMPRE desde la carpeta raíz del proyecto, con -m:
+
+  Solo probar la detección (no necesita el servidor):
+      python -m vision.contador
+      python -m vision.contador --fuente mi_video.mp4
+
+  Probar y enviar conteos al sistema (el servidor debe estar corriendo):
+      python -m vision.contador --enviar
+
+Teclas: 'q' o ESC para salir.
+Privacidad: solo se cuentan vehículos por tipo; los fotogramas se procesan en memoria y se descartan.
+"""
+import argparse
+import threading
+import time
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+import cv2
+
+# Clases de COCO que nos interesan -> nombre en la tabla tipos_vehiculo
+CLASES = {2: "auto", 3: "motocicleta", 5: "bus", 7: "camion"}
+URL_CELULAR = "http://192.168.0.14:8080/video"
+
+
+class Lector:
+    """Lee video. En transmisión en vivo (celular) siempre entrega el fotograma MÁS RECIENTE,
+    así no se acumula retraso aunque la detección sea lenta (reemplaza el 'saltar 1 de cada 4')."""
+
+    def __init__(self, fuente):
+        self.cap = cv2.VideoCapture(fuente)
+        self.en_vivo = str(fuente).startswith(("http", "rtsp"))
+        self.ok = self.cap.isOpened()
+        self.ultimo = None
+        self.activo = True
+        if self.en_vivo and self.ok:
+            threading.Thread(target=self._bucle, daemon=True).start()
+
+    def _bucle(self):
+        while self.activo:
+            ok, frame = self.cap.read()
+            if not ok:
+                self.ok = False
+                break
+            self.ultimo = frame
+
+    def leer(self):
+        """Devuelve (ok, frame). frame=None significa 'aún no hay fotograma nuevo'."""
+        if not self.ok:
+            return False, None
+        if not self.en_vivo:
+            return self.cap.read()
+        frame, self.ultimo = self.ultimo, None
+        return True, frame
+
+    def cerrar(self):
+        self.activo = False
+        self.cap.release()
+
+
+def inicio_intervalo(t: datetime, minutos: int) -> datetime:
+    return t.replace(minute=t.minute - t.minute % minutos, second=0, microsecond=0)
+
+
+def enviar_intervalo(a, inicio, fin, bucket):
+    items = [{"camara_id": a.camara, "zona_id": a.zona, "tipo_vehiculo": tipo,
+              "intervalo_inicio": inicio, "intervalo_fin": fin, "cantidad": n}
+             for tipo, n in bucket.items() if n > 0]
+    resumen = ", ".join(f"{t}={n}" for t, n in bucket.items() if n > 0) or "sin vehículos"
+    print(f"[{inicio:%H:%M}-{fin:%H:%M}] {resumen}")
+    if a.enviar and items:
+        try:
+            from vision.cliente_api import enviar_conteos
+            r = enviar_conteos(items)
+            print(f"   -> enviado al sistema (alertas nuevas: {r['alertas_generadas']})")
+        except Exception as e:  # el contador no debe caerse si el servidor no responde
+            print(f"   -> NO se pudo enviar: {e}")
+
+
+def procesar(a, model, lector):
+    """Bucle principal. Separado de main() para poder probarlo sin cámara."""
+    ultimo_y, contados = {}, set()
+    total = defaultdict(int)       # acumulado de toda la sesión
+    bucket = defaultdict(int)      # conteo del intervalo actual (se envía al cerrar)
+    inicio = inicio_intervalo(datetime.now(), a.intervalo)
+    print("Procesando... 'q' o ESC para salir." if not a.sin_ventana else "Procesando... Ctrl+C para salir.")
+
+    try:
+        while True:
+            ok, frame = lector.leer()
+            if not ok:
+                print("Fin del video o la cámara dejó de responder.")
+                break
+            if frame is None:
+                time.sleep(0.005)
+                continue
+
+            # Reducir a 640 px de ancho manteniendo proporción (menos uso de CPU)
+            alto, ancho = frame.shape[:2]
+            if ancho > 640:
+                frame = cv2.resize(frame, (640, int(alto * 640 / ancho)))
+            alto, ancho = frame.shape[:2]
+            y_linea = int(alto * a.linea)
+
+            r = model.track(frame, persist=True, classes=list(CLASES), tracker="bytetrack.yaml",
+                            verbose=False)[0]
+
+            if r.boxes is not None and r.boxes.id is not None:
+                cajas = r.boxes.xyxy.tolist()
+                clases = r.boxes.cls.int().tolist()
+                ids = r.boxes.id.int().tolist()
+                for (x1, y1, x2, y2), cls, tid in zip(cajas, clases, ids):
+                    cy = (y1 + y2) / 2
+                    previo = ultimo_y.get(tid)
+                    ultimo_y[tid] = cy
+                    # Cruzó la línea (en cualquier sentido) y todavía no se había contado
+                    if previo is not None and tid not in contados and (previo < y_linea) != (cy < y_linea):
+                        contados.add(tid)
+                        tipo = CLASES[cls]
+                        total[tipo] += 1
+                        bucket[tipo] += 1
+
+            ahora = datetime.now()
+            if ahora >= inicio + timedelta(minutes=a.intervalo):
+                enviar_intervalo(a, inicio, inicio + timedelta(minutes=a.intervalo), bucket)
+                bucket.clear()
+                inicio = inicio_intervalo(ahora, a.intervalo)
+
+            if not a.sin_ventana:
+                vista = r.plot()
+                cv2.line(vista, (0, y_linea), (ancho, y_linea), (0, 255, 255), 2)
+                texto = "  ".join(f"{t}:{n}" for t, n in total.items()) or "sin conteos"
+                cv2.putText(vista, f"Total {sum(total.values())} | {texto}", (8, 22),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 2)
+                cv2.imshow("Contador de vehiculos", vista)
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        fin = max(datetime.now(), inicio + timedelta(seconds=1))
+        enviar_intervalo(a, inicio, fin, bucket)          # enviar lo que quedó pendiente
+        print(f"Total de la sesión: {dict(total) or 'ninguno'}")
+        lector.cerrar()
+        if not a.sin_ventana:
+            cv2.destroyAllWindows()
+            cv2.waitKey(1)
+    return dict(total)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--fuente", default=URL_CELULAR, help="URL de IP Webcam o ruta de un video (.mp4)")
+    ap.add_argument("--modelo", default="yolov8n.pt")
+    ap.add_argument("--linea", type=float, default=0.5, help="Altura de la línea de conteo (0=arriba, 1=abajo)")
+    ap.add_argument("--enviar", action="store_true", help="Enviar los conteos al sistema web")
+    ap.add_argument("--camara", type=int, default=1)
+    ap.add_argument("--zona", type=int, default=1)
+    ap.add_argument("--intervalo", type=int, default=5, help="Minutos por intervalo de conteo")
+    ap.add_argument("--sin-ventana", action="store_true", help="No mostrar la ventana de video")
+    a = ap.parse_args()
+
+    from ultralytics import YOLO          # import aquí para que el módulo cargue rápido
+    print(f"Cargando modelo {a.modelo} ...")
+    model = YOLO(a.modelo)
+    print(f"Conectando a {a.fuente} ...")
+    lector = Lector(a.fuente)
+    if not lector.ok:
+        raise SystemExit("No se pudo abrir la fuente de video. Revisa la URL o la ruta del archivo.")
+    procesar(a, model, lector)
+
+
+if __name__ == "__main__":
+    main()
