@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from ..config import INGEST_API_KEY
 from ..deps import get_db
-from ..models import ConteoPeatonal, ConteoVehicular, MetricaSistema, TipoVehiculo
+from ..models import Camara, ConteoPeatonal, ConteoVehicular, MetricaSistema, TipoVehiculo, ZonaInteres
+from ..services import telemetria
 from ..services.alertas import evaluar_umbrales
 
 router = APIRouter(prefix="/api/ingest", tags=["ingest"])
@@ -42,6 +43,7 @@ class MetricaIn(BaseModel):
     latencia_ms: int | None = Field(default=None, ge=0)
     fps: float | None = Field(default=None, ge=0)
     en_linea: bool = True
+    buffer_pct: float | None = Field(default=None, ge=0, le=100)   # ocupación del búfer de sensores/fotogramas
 
 
 def _naive(d: datetime) -> datetime:
@@ -97,4 +99,17 @@ def recibir_metricas(m: MetricaIn, db: Session = Depends(get_db)):
     db.add(MetricaSistema(camara_id=m.camara_id, latencia_ms=m.latencia_ms, fps=m.fps,
                           en_linea=m.en_linea, registrado_en=datetime.now()))
     db.commit()
+    telemetria.registrar(m.camara_id, buffer_pct=m.buffer_pct)
     return {"ok": True}
+
+
+@router.get("/camaras", dependencies=[Depends(verificar_clave)])
+def camaras_para_vision(db: Session = Depends(get_db)):
+    """Cámaras activas con stream, y su primera zona vehicular activa. Lo consume vision/multicamara.py."""
+    zonas: dict[int, int] = {}
+    for z in db.scalars(select(ZonaInteres).where(ZonaInteres.activa.is_(True), ZonaInteres.tipo == "vehicular")
+                        .order_by(ZonaInteres.id)):
+        zonas.setdefault(z.camara_id, z.id)
+    cams = db.scalars(select(Camara).where(Camara.activa.is_(True), Camara.url_stream.is_not(None))
+                      .order_by(Camara.id)).all()
+    return [{"id": c.id, "nombre": c.nombre, "url_stream": c.url_stream, "zona_id": zonas.get(c.id)} for c in cams]

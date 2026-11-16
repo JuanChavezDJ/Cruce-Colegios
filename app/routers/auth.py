@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..deps import get_db, usuario_actual
 from ..models import Usuario
-from ..security import INICIO, hash_password, verify_password
+from ..security import INICIO, MIN_PASSWORD, hash_password, verify_password
 from ..templating import templates
 
 router = APIRouter()
@@ -45,7 +45,7 @@ def perfil(request: Request, msg: str | None = None, user: Usuario = Depends(usu
 
 
 @router.post("/perfil/password")
-def cambiar_password(actual: str = Form(...), nueva: str = Form(..., min_length=6),
+def cambiar_password(actual: str = Form(...), nueva: str = Form(..., min_length=MIN_PASSWORD),
                      user: Usuario = Depends(usuario_actual), db: Session = Depends(get_db)):
     if not verify_password(actual, user.password_hash):
         return RedirectResponse("/perfil?msg=La contraseña actual no es correcta", 303)

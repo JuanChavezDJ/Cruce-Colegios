@@ -61,3 +61,35 @@ Este sistema resuelve dicha problemática mediante:
 ### Arquitectura de datos
 ```text
 Cámara IP (Video de la vía) ➔ Red ILAN (VLAN y QoS) ➔ Módulo de Visión (Detección y conteo) ➔ Base de datos PostgreSQL (Conteos por hora) ➔ Tablero FastAPI (Dirección y regentes)
+
+---
+
+## 🖥️ Centro de control (dashboard "Monitoreo")
+
+- Cuadrícula de 4 cámaras con barra superior (nombre, hora sincronizada, latencia `~Nms`, resolución) e inferior (REC, fps, estado del flujo).
+- La vista previa solo aparece si `camaras.url_stream` es una URL **http(s) sin credenciales** (p. ej. MJPEG de IP Webcam). RTSP no se reproduce en el navegador ni se envía al HTML.
+- Panel de telemetría colapsable: fps promedio, búfer de sensores, estado del flujo, latencia, coordenadas de la intersección.
+- Variables opcionales en `.env`: `INTERSECCION_ID`, `INTERSECCION_LAT`, `INTERSECCION_LON`, `TELEMETRIA_VENTANA_S`.
+- El módulo de visión puede enviar `buffer_pct` con `enviar_metricas(..., buffer_pct=42.0)`; se guarda solo en memoria.
+- Agregar `?demo=1` a `/dashboard` para ver el panel con datos de ejemplo (rotulado "MODO DEMOSTRACIÓN").
+
+
+---
+
+## 🎛️ Distribución de cámaras y administración (CRUD)
+
+**Cuadrícula 1×1 / 1×2 / 2×2:** botonera sobre las cámaras en el dashboard. Se recuerda la elección; con más cámaras que casillas aparece el selector "Cámara principal"; doble clic en una cámara la amplía. Solo se transmite el video de las cámaras visibles (las ocultas, fuera de pantalla o con la pestaña en segundo plano cierran su conexión).
+
+**Conteo multicámara:** el conteo no depende de lo que se vea en el navegador. Para contar todas las cámaras activas a la vez:
+
+```bash
+python -m vision.multicamara            # un proceso contador por cámara; revisa cambios cada 30 s
+python -m vision.multicamara --max 2    # limitar cuántas cámaras procesa
+```
+
+Cada contador envía además fps, latencia y fotogramas descartados (panel de telemetría).
+
+**Administración (rol administrador):**
+- *Usuarios:* crear, editar (nombre, correo, rol), restablecer contraseña (mín. 8), activar/desactivar y eliminar. Protecciones: no puedes desactivar, eliminar ni cambiarte el rol a ti mismo; los usuarios con historial se desactivan en vez de eliminarse. Los permisos de cada rol se muestran en una matriz de solo lectura (están definidos en `app/security.py`).
+- *Cámaras:* crear (con zona de conteo por defecto), editar, activar/desactivar y eliminar (solo sin historial). Las URL con usuario/clave no se muestran en la tabla.
+- *Umbrales:* crear, editar, activar/desactivar y eliminar (solo sin alertas registradas).

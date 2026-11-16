@@ -2,6 +2,9 @@
 import bcrypt
 
 
+MIN_PASSWORD = 8
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
@@ -42,3 +45,16 @@ DESCRIPCION_ROLES = {
 
 def tiene_permiso(rol: str, permiso: str) -> bool:
     return permiso in PERMISOS.get(rol, set())
+
+
+ETIQUETAS_PERMISOS = {
+    "dashboard.ver": "Ver el dashboard de monitoreo",
+    "alertas.ver": "Ver alertas",
+    "alertas.gestionar": "Reconocer y resolver alertas",
+    "reportes.ver": "Ver reportes",
+    "reportes.exportar": "Exportar reportes",
+    "validacion.ver": "Ver validación de conteo",
+    "validacion.gestionar": "Registrar validaciones de conteo",
+    "admin.usuarios": "Administrar usuarios",
+    "admin.configuracion": "Administrar cámaras y umbrales",
+}

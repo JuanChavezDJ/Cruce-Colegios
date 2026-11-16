@@ -12,4 +12,6 @@ requests>=2.31
 # Para pruebas
 pytest>=8.0
 httpx>=0.27
-# Módulo de visión (se agregan después): opencv-python, ultralytics
+# Módulo de visión (detección y conteo de vehículos)
+opencv-python>=4.8
+ultralytics>=8.1

@@ -2,19 +2,61 @@
 {% block titulo %}Usuarios{% endblock %}
 {% block contenido %}
 <h1>Usuarios</h1>
+
 <div class="card"><h2>Nuevo usuario</h2>
-<form class="form-fila" method="post" action="/admin/usuarios">
-  <div><label>Nombre</label><input name="nombre" required></div>
-  <div><label>Correo</label><input name="email" type="email" required></div>
-  <div><label>Contraseña (mín. 6)</label><input name="password" type="password" minlength="6" required></div>
-  <div><label>Rol</label><select name="rol_id">{% for r in roles %}<option value="{{ r.id }}">{{ r.nombre }}</option>{% endfor %}</select></div>
-  <button>Crear</button>
+<form class="form-fila" method="post" action="/admin/usuarios" autocomplete="off">
+  <div><label for="nu-nombre">Nombre completo</label><input id="nu-nombre" name="nombre" required maxlength="100"></div>
+  <div><label for="nu-email">Correo</label><input id="nu-email" name="email" type="email" required maxlength="150"></div>
+  <div><label for="nu-pass">Contraseña (mín. {{ min_password }})</label><input id="nu-pass" name="password" type="password" minlength="{{ min_password }}" required autocomplete="new-password"></div>
+  <div><label for="nu-rol">Rol</label><select id="nu-rol" name="rol_id">{% for r in roles %}<option value="{{ r.id }}">{{ r.nombre|capitalize }}</option>{% endfor %}</select></div>
+  <button>Crear usuario</button>
 </form></div>
-<div class="card"><table>
-  <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Último acceso</th><th>Estado</th><th></th></tr>
-  {% for u in usuarios %}<tr><td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.rol.nombre }}</td>
+
+<div class="card"><h2>Usuarios registrados ({{ usuarios|length }})</h2>
+<div class="tabla-scroll"><table>
+  <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Último acceso</th><th>Estado</th><th>Acciones</th></tr>
+  {% for u in usuarios %}
+  <tr>
+    <td>{{ u.nombre }}{% if u.id == user.id %} <span class="vacio">(tú)</span>{% endif %}</td>
+    <td>{{ u.email }}</td><td>{{ u.rol.nombre|capitalize }}</td>
     <td>{{ u.ultimo_acceso.strftime('%d/%m/%Y %H:%M') if u.ultimo_acceso else '—' }}</td>
-    <td>{{ 'Activo' if u.activo else 'Inactivo' }}</td>
-    <td><form method="post" action="/admin/usuarios/{{ u.id }}/toggle"><button class="mini sec">{{ 'Desactivar' if u.activo else 'Activar' }}</button></form></td></tr>{% endfor %}
+    <td><span class="estado {{ 'on' if u.activo else 'off' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
+    <td class="acciones">
+      <button type="button" class="mini sec" data-abrir="dlg-usuario" data-accion="/admin/usuarios/{{ u.id }}/editar"
+        data-datos='{{ {"nombre": u.nombre, "email": u.email, "rol_id": u.rol_id}|tojson }}'>Editar</button>
+      <button type="button" class="mini sec" data-abrir="dlg-password" data-accion="/admin/usuarios/{{ u.id }}/password"
+        data-titulo="Nueva contraseña para {{ u.nombre }}">Contraseña</button>
+      {% if u.id != user.id %}
+      <form method="post" action="/admin/usuarios/{{ u.id }}/toggle" class="inline"><button class="mini sec">{{ 'Desactivar' if u.activo else 'Activar' }}</button></form>
+      <form method="post" action="/admin/usuarios/{{ u.id }}/eliminar" class="inline" data-confirmar="¿Eliminar definitivamente a {{ u.nombre }}? Esta acción no se puede deshacer."><button class="mini peligro-btn">Eliminar</button></form>
+      {% endif %}
+    </td>
+  </tr>{% endfor %}
+</table></div></div>
+
+<div class="card"><h2>Roles y permisos</h2>
+<p class="vacio" style="margin-top:0">Los permisos de cada rol están definidos por el sistema (solo lectura). Asigna el rol adecuado a cada usuario.</p>
+<div class="tabla-scroll"><table class="matriz">
+  <tr><th>Permiso</th>{% for r in roles %}<th title="{{ descripcion_roles.get(r.nombre, '') }}">{{ r.nombre|capitalize }}</th>{% endfor %}</tr>
+  {% for clave, etiqueta in matriz %}<tr><td>{{ etiqueta }}</td>
+    {% for r in roles %}<td class="{{ 'si' if clave in permisos.get(r.nombre, []) else 'no' }}">{{ '✓' if clave in permisos.get(r.nombre, []) else '—' }}</td>{% endfor %}</tr>{% endfor %}
 </table></div>
+<ul class="roles-desc">{% for r in roles %}<li><b>{{ r.nombre|capitalize }}:</b> {{ descripcion_roles.get(r.nombre, r.descripcion or '') }}</li>{% endfor %}</ul>
+</div>
+
+<dialog id="dlg-usuario"><form method="post" class="dlg-form">
+  <h2>Editar usuario</h2>
+  <label for="eu-nombre">Nombre completo</label><input id="eu-nombre" name="nombre" required maxlength="100">
+  <label for="eu-email">Correo</label><input id="eu-email" name="email" type="email" required maxlength="150">
+  <label for="eu-rol">Rol</label><select id="eu-rol" name="rol_id">{% for r in roles %}<option value="{{ r.id }}">{{ r.nombre|capitalize }}</option>{% endfor %}</select>
+  <div class="dlg-acc"><button type="button" class="sec" data-cerrar>Cancelar</button><button>Guardar cambios</button></div>
+</form></dialog>
+
+<dialog id="dlg-password"><form method="post" class="dlg-form" autocomplete="off">
+  <h2 data-titulo>Nueva contraseña</h2>
+  <label for="ep-pass">Nueva contraseña (mín. {{ min_password }})</label>
+  <input id="ep-pass" name="nueva" type="password" minlength="{{ min_password }}" required autocomplete="new-password">
+  <div class="dlg-acc"><button type="button" class="sec" data-cerrar>Cancelar</button><button>Actualizar contraseña</button></div>
+</form></dialog>
 {% endblock %}
+{% block scripts %}<script src="/static/js/admin.js"></script>{% endblock %}

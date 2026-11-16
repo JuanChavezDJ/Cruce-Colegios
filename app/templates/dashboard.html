@@ -1,28 +1,144 @@
 {% extends "base.html" %}
-{% block titulo %}Dashboard{% endblock %}
+{% block titulo %}Monitoreo{% endblock %}
 {% block contenido %}
-<h1>Dashboard de tránsito</h1>
-<div class="filtros">
-  <div><label>Cámara</label>
-    <select id="f-camara"><option value="">Todas</option>
-      {% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
-  <div><label>Fecha</label><input id="f-fecha" type="date" value="{{ hoy }}" max="{{ hoy }}"></div>
+<div class="cc-head">
+  <div>
+    <h1>Monitoreo</h1>
+    <small>Intersección {{ interseccion.id }} · {{ colegio }}</small>
+  </div>
+  <div class="cc-tools">
+    <span id="tag-demo" class="tag-demo" hidden>MODO DEMOSTRACIÓN</span>
+    <div class="cc-reloj" id="reloj" aria-label="Hora del sistema">--:--:--</div>
+    <div><label for="f-camara">Cámara</label>
+      <select id="f-camara"><option value="">Todas</option>
+        {% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+    <div><label for="f-fecha">Fecha</label><input id="f-fecha" type="date" value="{{ hoy }}" max="{{ hoy }}"></div>
+  </div>
 </div>
-<div class="grid kpis">
-  <div class="kpi"><span>Vehículos del día</span><b id="k-total">0</b></div>
-  <div class="kpi"><span>Última hora</span><b id="k-hora">—</b></div>
-  <div class="kpi"><span>Hora pico</span><b id="k-pico">—</b></div>
-  <div class="kpi"><span>Peatones (est.)</span><b id="k-peatones">0</b></div>
-  <div class="kpi"><span>Alertas activas</span><b id="k-alertas">0</b></div>
+
+<div class="cc-layout">
+  <div class="cc-main">
+    <section aria-label="Cámaras IP">
+      <div class="cams-barra">
+        <h2>Cámaras</h2>
+        <div class="cams-ctrl">
+          <div id="foco-wrap" hidden><label for="f-foco">Cámara principal</label>
+            <select id="f-foco">{% for c in vista %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+          <div class="seg" role="group" aria-label="Distribución de la cuadrícula de cámaras">
+            <button type="button" data-layout="1" aria-pressed="false" title="Una cámara (1×1)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1.5"/></svg>1×1</button>
+            <button type="button" data-layout="2" aria-pressed="false" title="Dos cámaras (1×2)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="4" width="5.5" height="8" rx="1"/><rect x="9" y="4" width="5.5" height="8" rx="1"/></svg>1×2</button>
+            <button type="button" data-layout="4" aria-pressed="true" title="Cuatro cámaras (2×2)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1"/><rect x="9" y="9" width="5.5" height="5.5" rx="1"/></svg>2×2</button>
+          </div>
+        </div>
+      </div>
+      {% set vacias = [4 - vista|length, 0]|max %}
+      <div class="cams l4" id="cams">
+        {% for c in vista %}
+        <figure class="cam" data-cam="{{ c.id }}" data-nombre="{{ c.nombre }}" title="Doble clic para ampliar"
+                {% if c.preview_url %}data-src="{{ c.preview_url }}"{% endif %}>
+          <div class="cam-top">
+            <span class="cam-name">CÁMARA {{ loop.index }}: {{ c.nombre|upper }}<time class="reloj-sync">--:--:--</time></span>
+            <span class="chips"><span class="chip lat">~—ms</span><span class="chip res">—</span></span>
+          </div>
+          <div class="cam-vista">
+            {% if c.preview_url %}<img alt="Vista de {{ c.nombre }}" referrerpolicy="no-referrer" decoding="async">{% endif %}
+            <div class="cam-sin"><b>SIN SEÑAL</b><span>{% if c.preview_url %}Conectando…{% else %}Sin vista previa en navegador{% endif %}</span></div>
+          </div>
+          <div class="cam-bot">
+            <span class="rec"><i></i><span class="rec-txt">REC</span></span>
+            <span class="chips"><span class="chip fps">— fps</span><span class="chip flujo">Sin datos</span></span>
+          </div>
+        </figure>
+        {% endfor %}
+        {% for i in range(vacias) %}
+        <figure class="cam vacia">
+          <div class="cam-top"><span class="cam-name">CÁMARA {{ vista|length + i + 1 }}<time class="reloj-sync">--:--:--</time></span></div>
+          <div class="cam-vista"><div class="cam-sin"><b>SIN CÁMARA</b><span>Ranura libre</span></div></div>
+          <div class="cam-bot"><span class="rec"><i></i><span class="rec-txt">—</span></span></div>
+        </figure>
+        {% endfor %}
+      </div>
+      <p class="vacio" style="margin:8px 0 0;font-size:12px">El conteo vehicular lo realizan los procesos del módulo de visión y no depende de las cámaras que veas aquí. Las cámaras fuera de pantalla no consumen video.</p>
+    </section>
+
+    <section aria-label="Conteo vehicular">
+      <h2>Conteo vehicular <small class="vacio">· acumulado del día, tendencia por hora</small></h2>
+      <div class="conteo">
+        {% set tarjetas = [('autos','AUTOMÓVILES','M5 16l1.5-5a2 2 0 0 1 1.9-1.4h7.2a2 2 0 0 1 1.9 1.4L19 16v3h-2v-1H7v1H5zM7.5 13h9'),
+                           ('motos','MOTOCICLETAS','M5 17a3 3 0 1 0 0-.1M19 17a3 3 0 1 0 0-.1M5 17l4-7h4l2 4h4M9 10l-1-2H6'),
+                           ('buses','AUTOBUSES','M5 5h14v12H5zM5 11h14M8 19v-2M16 19v-2M8 14h.01M16 14h.01'),
+                           ('peatones','PEATONES','M12 5a1.5 1.5 0 1 0 0-.1M10 20l1-6-2-2 1-4h4l1 3 2 1M13 14l2 6')] %}
+        {% for g, titulo, ruta in tarjetas %}
+        <article class="cnt" data-g="{{ g }}">
+          <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ruta }}"/></svg>{{ titulo }}</h3>
+          <div class="num" id="n-{{ g }}">0</div>
+          <div class="sub">Hoy · pico <b id="p-{{ g }}">—</b></div>
+          <svg class="spark" id="sp-{{ g }}" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Tendencia por hora de {{ titulo|lower }}">
+            <defs><linearGradient id="gr-{{ g }}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".38"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+            <path class="area" style="fill:url(#gr-{{ g }})"/><path class="linea"/>
+          </svg>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <div class="grid kpis" style="margin:0">
+      <div class="kpi"><span>Vehículos del día</span><b id="k-total">0</b></div>
+      <div class="kpi"><span>Última hora</span><b id="k-hora">—</b></div>
+      <div class="kpi"><span>Hora pico</span><b id="k-pico">—</b></div>
+      <div class="kpi"><span>Peatones (est.)</span><b id="k-peatones">0</b></div>
+      <div class="kpi"><span>Alertas activas</span><b id="k-alertas">0</b></div>
+    </div>
+
+    <div class="grid charts">
+      <div class="card"><h2>Flujo vehicular por hora</h2><div class="chart-box"><canvas id="g-horas"></canvas></div></div>
+      <div class="card"><h2>Por tipo de vehículo</h2><div class="chart-box"><canvas id="g-tipos"></canvas></div></div>
+    </div>
+  </div>
+
+  <aside class="cc-side" aria-label="Alertas y estado del sistema">
+    {% if puede(user.rol.nombre, 'alertas.ver') %}
+    <section class="card">
+      <h2 class="panel-tit">Alertas y estado del sistema</h2>
+      <div id="lista-alertas" class="alertas-lista" aria-live="polite"></div>
+      <p style="margin:12px 0 0"><a class="btn sec" href="/alertas">Ver todas las alertas</a></p>
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <h2 class="panel-tit">Estado de cámaras</h2>
+      <div class="estado-cams" id="estado-cams"></div>
+      <div class="onoff">
+        <div><span class="punto" style="background:#16a34a"></span><span><b id="n-on">0</b><small style="color:#4ade80">EN LÍNEA</small></span></div>
+        <div><span class="punto" style="background:#991b1b"></span><span><b id="n-off">0</b><small style="color:#f87171">FUERA DE LÍNEA</small></span></div>
+      </div>
+    </section>
+
+    <section class="card" id="panel-tel">
+      <h2 class="panel-tit">Telemetría del sistema de IA
+        <button class="tel-toggle" id="tel-btn" aria-expanded="true" aria-controls="tel-cuerpo">Detalle</button></h2>
+      <div id="tel-cuerpo" class="tel">
+        <div><div class="fila"><span>Tasa de refresco (promedio)</span><b id="t-fps">—</b></div></div>
+        <div><div class="fila"><span title="Porcentaje de fotogramas descartados porque el detector no alcanzó a procesarlos">Búfer de sensores</span><b id="t-buf">—</b></div>
+          <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Uso de búfer"><i id="t-buf-bar"></i></div></div>
+        <div class="fila"><span>Flujo de vídeo</span><b><span class="est" id="t-flujo">Sin datos</span></b></div>
+        <div class="fila"><span>Cámaras en línea</span><b id="t-lin">—</b></div>
+        <div><div class="fila"><span>Latencia media</span><b id="t-lat">—</b></div>
+          <svg class="spark" id="sp-lat" viewBox="0 0 100 40" preserveAspectRatio="none" style="color:#22d3ee" aria-hidden="true">
+            <defs><linearGradient id="gr-lat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+            <path class="area" style="fill:url(#gr-lat)"/><path class="linea"/></svg></div>
+        <div class="fila"><span>Coordenadas intersección</span>
+          <b id="t-coord" data-lat="{{ interseccion.lat }}" data-lon="{{ interseccion.lon }}">{% if interseccion.lat and interseccion.lon %}{{ interseccion.lat }}, {{ interseccion.lon }}{% else %}Sin configurar{% endif %}</b></div>
+        <div class="fila"><span>Último dato recibido</span><b id="t-ultimo">—</b></div>
+        <div class="fila"><span>Actualización del tablero</span><b>cada 5 s</b></div>
+        <p class="tel-nota">Solo se transmiten conteos agregados y métricas técnicas; el vídeo se procesa en vivo y no se almacena.</p>
+      </div>
+    </section>
+  </aside>
 </div>
-<div class="grid dos">
-  <div class="card"><h2>Flujo vehicular por hora</h2><canvas id="g-horas" height="130"></canvas></div>
-  <div class="card"><h2>Por tipo de vehículo</h2><canvas id="g-tipos"></canvas></div>
-</div>
-{% if puede(user.rol.nombre, 'alertas.ver') %}
-<div class="card"><h2>Alertas activas</h2><div id="lista-alertas"></div>
-  <a class="btn sec" href="/alertas">Ver todas las alertas</a></div>
-{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>

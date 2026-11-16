@@ -22,7 +22,16 @@ def enviar_conteos(items: list[dict]) -> dict:
     return r.json()
 
 
-def enviar_metricas(camara_id: int, latencia_ms: int | None, fps: float | None, en_linea: bool = True):
+def enviar_metricas(camara_id: int, latencia_ms: int | None, fps: float | None, en_linea: bool = True,
+                    buffer_pct: float | None = None):
     r = requests.post(f"{URL}/api/ingest/metricas", headers=_H, timeout=10,
-                      json={"camara_id": camara_id, "latencia_ms": latencia_ms, "fps": fps, "en_linea": en_linea})
+                      json={"camara_id": camara_id, "latencia_ms": latencia_ms, "fps": fps, "en_linea": en_linea,
+                            "buffer_pct": buffer_pct})
     r.raise_for_status()
+
+
+def listar_camaras() -> list[dict]:
+    """Cámaras activas con stream: [{id, nombre, url_stream, zona_id}, ...]"""
+    r = requests.get(f"{URL}/api/ingest/camaras", headers=_H, timeout=10)
+    r.raise_for_status()
+    return r.json()

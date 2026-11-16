@@ -3,39 +3,85 @@
 {% block contenido %}
 <h1>Cámaras, zonas y umbrales</h1>
 
-<div class="card"><h2>Cámaras</h2>
-<table><tr><th>ID</th><th>Nombre</th><th>Ubicación</th><th>URL del stream</th></tr>
-{% for c in camaras %}<tr><td>{{ c.id }}</td><td>{{ c.nombre }}</td><td>{{ c.ubicacion or '' }}</td><td>{{ c.url_stream or '' }}</td></tr>{% endfor %}</table>
+<div class="card"><h2>Cámaras IP ({{ camaras|length }})</h2>
+<div class="tabla-scroll"><table>
+<tr><th>ID</th><th>Nombre</th><th>Ubicación</th><th>URL del stream</th><th>Estado</th><th>Acciones</th></tr>
+{% for c in camaras %}<tr>
+  <td>{{ c.id }}</td><td>{{ c.nombre }}</td><td>{{ c.ubicacion or '—' }}</td>
+  <td class="url">{{ ocultar(c.url_stream) }}</td>
+  <td><span class="estado {{ 'on' if c.activa else 'off' }}">{{ 'Activa' if c.activa else 'Inactiva' }}</span></td>
+  <td class="acciones">
+    <button type="button" class="mini sec" data-abrir="dlg-camara" data-accion="/admin/camaras/{{ c.id }}/editar"
+      data-datos='{{ {"nombre": c.nombre, "ubicacion": c.ubicacion or "", "url_stream": c.url_stream or "", "activa": 1 if c.activa else 0}|tojson }}'>Editar</button>
+    <form method="post" action="/admin/camaras/{{ c.id }}/toggle" class="inline"><button class="mini sec">{{ 'Desactivar' if c.activa else 'Activar' }}</button></form>
+    <form method="post" action="/admin/camaras/{{ c.id }}/eliminar" class="inline" data-confirmar="¿Eliminar la cámara {{ c.nombre }} con sus zonas y umbrales? Solo es posible si no tiene historial."><button class="mini peligro-btn">Eliminar</button></form>
+  </td></tr>{% else %}<tr><td colspan="6" class="vacio">Aún no hay cámaras registradas</td></tr>{% endfor %}
+</table></div>
 <form class="form-fila" style="margin-top:12px" method="post" action="/admin/camaras">
-  <div><label>Nombre</label><input name="nombre" required></div>
-  <div><label>Ubicación</label><input name="ubicacion"></div>
-  <div><label>URL del stream</label><input name="url_stream" placeholder="http://192.168.x.x:8080/video"></div>
-  <button>Agregar cámara</button></form></div>
+  <div><label for="nc-nombre">Nombre</label><input id="nc-nombre" name="nombre" required maxlength="80"></div>
+  <div><label for="nc-ubic">Ubicación</label><input id="nc-ubic" name="ubicacion" maxlength="200"></div>
+  <div><label for="nc-url">URL del stream</label><input id="nc-url" name="url_stream" maxlength="255" size="34" placeholder="http://192.168.x.x:8080/video"></div>
+  <button>Agregar cámara</button></form>
+<p class="vacio" style="margin-bottom:0">Al crear una cámara se agrega una zona de conteo por defecto. Para ver el video en el navegador usa una URL http(s) sin usuario ni contraseña; RTSP solo lo procesa el contador.</p>
+</div>
 
 <div class="card"><h2>Zonas de interés (ROI)</h2>
-<table><tr><th>ID</th><th>Cámara</th><th>Nombre</th><th>Tipo</th><th>Puntos</th></tr>
-{% for z in zonas %}<tr><td>{{ z.id }}</td><td>{{ z.camara.nombre }}</td><td>{{ z.nombre }}</td><td>{{ z.tipo }}</td><td>{{ z.poligono|length }}</td></tr>{% endfor %}</table>
+<div class="tabla-scroll"><table><tr><th>ID</th><th>Cámara</th><th>Nombre</th><th>Tipo</th><th>Puntos</th></tr>
+{% for z in zonas %}<tr><td>{{ z.id }}</td><td>{{ z.camara.nombre }}</td><td>{{ z.nombre }}</td><td>{{ z.tipo|capitalize }}</td><td>{{ z.poligono|length }}</td></tr>{% endfor %}</table></div>
 <form method="post" action="/admin/zonas" style="margin-top:12px">
   <div class="form-fila">
-    <div><label>Cámara</label><select name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
-    <div><label>Nombre</label><input name="nombre" required></div>
-    <div><label>Tipo</label><select name="tipo"><option>vehicular</option><option>peatonal</option></select></div>
+    <div><label for="nz-cam">Cámara</label><select id="nz-cam" name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+    <div><label for="nz-nombre">Nombre</label><input id="nz-nombre" name="nombre" required maxlength="80"></div>
+    <div><label for="nz-tipo">Tipo</label><select id="nz-tipo" name="tipo"><option value="vehicular">Vehicular</option><option value="peatonal">Peatonal</option></select></div>
   </div>
-  <label style="margin-top:8px">Polígono (píxeles del video)</label>
-  <textarea name="poligono" rows="2">[[0,0],[1280,0],[1280,720],[0,720]]</textarea>
+  <label for="nz-poli" style="margin-top:8px">Polígono (píxeles del video)</label>
+  <textarea id="nz-poli" name="poligono" rows="2">[[0,0],[1280,0],[1280,720],[0,720]]</textarea>
   <button style="margin-top:8px">Agregar zona</button></form></div>
 
-<div class="card"><h2>Umbrales de alerta</h2>
-<table><tr><th>Nombre</th><th>Cámara</th><th>Ventana</th><th>Máx. vehículos</th><th>Severidad</th><th>Estado</th><th></th></tr>
-{% for u in umbrales %}<tr><td>{{ u.nombre }}</td><td>{{ u.camara.nombre }}</td><td>{{ u.ventana_minutos }} min</td><td>{{ u.max_vehiculos }}</td>
-<td><span class="badge {{ u.severidad }}">{{ u.severidad }}</span></td><td>{{ 'Activo' if u.activo else 'Inactivo' }}</td>
-<td><form method="post" action="/admin/umbrales/{{ u.id }}/toggle"><button class="mini sec">{{ 'Desactivar' if u.activo else 'Activar' }}</button></form></td></tr>{% endfor %}</table>
+<div class="card"><h2>Umbrales de alerta ({{ umbrales|length }})</h2>
+<div class="tabla-scroll"><table><tr><th>Nombre</th><th>Cámara</th><th>Zona</th><th>Ventana</th><th>Máx. vehículos</th><th>Severidad</th><th>Estado</th><th>Acciones</th></tr>
+{% for u in umbrales %}<tr><td>{{ u.nombre }}</td><td>{{ u.camara.nombre }}</td><td>{{ zonas|selectattr('id','equalto',u.zona_id)|map(attribute='nombre')|first if u.zona_id else 'Toda la cámara' }}</td>
+<td>{{ u.ventana_minutos }} min</td><td>{{ u.max_vehiculos }}</td>
+<td><span class="badge {{ u.severidad }}">{{ {'baja':'Baja','media':'Media','alta':'Alta'}[u.severidad] }}</span></td>
+<td><span class="estado {{ 'on' if u.activo else 'off' }}">{{ 'Activo' if u.activo else 'Inactivo' }}</span></td>
+<td class="acciones">
+  <button type="button" class="mini sec" data-abrir="dlg-umbral" data-accion="/admin/umbrales/{{ u.id }}/editar"
+    data-datos='{{ {"camara_id": u.camara_id, "zona_id": u.zona_id or "", "nombre": u.nombre, "ventana_minutos": u.ventana_minutos, "max_vehiculos": u.max_vehiculos, "severidad": u.severidad, "activo": 1 if u.activo else 0}|tojson }}'>Editar</button>
+  <form method="post" action="/admin/umbrales/{{ u.id }}/toggle" class="inline"><button class="mini sec">{{ 'Desactivar' if u.activo else 'Activar' }}</button></form>
+  <form method="post" action="/admin/umbrales/{{ u.id }}/eliminar" class="inline" data-confirmar="¿Eliminar el umbral {{ u.nombre }}? Solo es posible si no tiene alertas registradas."><button class="mini peligro-btn">Eliminar</button></form>
+</td></tr>{% else %}<tr><td colspan="8" class="vacio">Aún no hay umbrales configurados</td></tr>{% endfor %}</table></div>
 <form class="form-fila" style="margin-top:12px" method="post" action="/admin/umbrales">
-  <div><label>Cámara</label><select name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
-  <div><label>Zona</label><select name="zona_id"><option value="">Toda la cámara</option>{% for z in zonas %}<option value="{{ z.id }}">{{ z.nombre }}</option>{% endfor %}</select></div>
-  <div><label>Nombre</label><input name="nombre" required></div>
-  <div><label>Ventana (min)</label><input type="number" name="ventana_minutos" value="5" min="1" style="width:80px"></div>
-  <div><label>Máx. vehículos</label><input type="number" name="max_vehiculos" min="1" required style="width:100px"></div>
-  <div><label>Severidad</label><select name="severidad"><option>baja</option><option selected>media</option><option>alta</option></select></div>
+  <div><label for="nu-cam">Cámara</label><select id="nu-cam" name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+  <div><label for="nu-zona">Zona</label><select id="nu-zona" name="zona_id"><option value="">Toda la cámara</option>{% for z in zonas %}<option value="{{ z.id }}">{{ z.camara.nombre }} · {{ z.nombre }}</option>{% endfor %}</select></div>
+  <div><label for="nu-nombre">Nombre</label><input id="nu-nombre" name="nombre" required maxlength="80"></div>
+  <div><label for="nu-vent">Ventana (min)</label><input id="nu-vent" type="number" name="ventana_minutos" value="5" min="1" max="1440" style="width:90px"></div>
+  <div><label for="nu-max">Máx. vehículos</label><input id="nu-max" type="number" name="max_vehiculos" min="1" max="100000" required style="width:110px"></div>
+  <div><label for="nu-sev">Severidad</label><select id="nu-sev" name="severidad"><option value="baja">Baja</option><option value="media" selected>Media</option><option value="alta">Alta</option></select></div>
   <button>Agregar umbral</button></form></div>
+
+<dialog id="dlg-camara"><form method="post" class="dlg-form">
+  <h2>Editar cámara</h2>
+  <label for="ec-nombre">Nombre</label><input id="ec-nombre" name="nombre" required maxlength="80">
+  <label for="ec-ubic">Ubicación</label><input id="ec-ubic" name="ubicacion" maxlength="200">
+  <label for="ec-url">URL del stream</label><input id="ec-url" name="url_stream" maxlength="255" placeholder="http://192.168.x.x:8080/video">
+  <label for="ec-activa">Estado</label><select id="ec-activa" name="activa"><option value="1">Activa</option><option value="0">Inactiva</option></select>
+  <div class="dlg-acc"><button type="button" class="sec" data-cerrar>Cancelar</button><button>Guardar cambios</button></div>
+</form></dialog>
+
+<dialog id="dlg-umbral"><form method="post" class="dlg-form">
+  <h2>Editar umbral</h2>
+  <label for="eu-cam">Cámara</label><select id="eu-cam" name="camara_id">{% for c in camaras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select>
+  <label for="eu-zona">Zona</label><select id="eu-zona" name="zona_id"><option value="">Toda la cámara</option>{% for z in zonas %}<option value="{{ z.id }}">{{ z.camara.nombre }} · {{ z.nombre }}</option>{% endfor %}</select>
+  <label for="eu-nombre">Nombre</label><input id="eu-nombre" name="nombre" required maxlength="80">
+  <div class="form-fila">
+    <div><label for="eu-vent">Ventana (min)</label><input id="eu-vent" type="number" name="ventana_minutos" min="1" max="1440" required style="width:100px"></div>
+    <div><label for="eu-max">Máx. vehículos</label><input id="eu-max" type="number" name="max_vehiculos" min="1" max="100000" required style="width:120px"></div>
+  </div>
+  <div class="form-fila">
+    <div><label for="eu-sev">Severidad</label><select id="eu-sev" name="severidad"><option value="baja">Baja</option><option value="media">Media</option><option value="alta">Alta</option></select></div>
+    <div><label for="eu-act">Estado</label><select id="eu-act" name="activo"><option value="1">Activo</option><option value="0">Inactivo</option></select></div>
+  </div>
+  <div class="dlg-acc"><button type="button" class="sec" data-cerrar>Cancelar</button><button>Guardar cambios</button></div>
+</form></dialog>
 {% endblock %}
+{% block scripts %}<script src="/static/js/admin.js"></script>{% endblock %}
