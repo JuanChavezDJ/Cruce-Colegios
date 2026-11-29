@@ -11,7 +11,7 @@ from ..config import INGEST_API_KEY
 from ..deps import get_db
 from ..models import Camara, ConteoPeatonal, ConteoVehicular, MetricaSistema, TipoVehiculo, ZonaInteres
 from ..services import telemetria
-from ..services.alertas import evaluar_umbrales
+from ..services.conteos import registrar_conteos
 
 router = APIRouter(prefix="/api/ingest", tags=["ingest"])
 
@@ -53,27 +53,10 @@ def _naive(d: datetime) -> datetime:
 @router.post("/conteos", dependencies=[Depends(verificar_clave)])
 def recibir_conteos(lote: list[ConteoIn], db: Session = Depends(get_db)):
     """Recibe un lote. La cantidad se ACUMULA si ya existe el intervalo (UPSERT)."""
-    tipos = {t.nombre: t.id for t in db.scalars(select(TipoVehiculo)).all()}
-    if "otro" not in tipos:
-        raise HTTPException(500, "Falta el tipo 'otro' en tipos_vehiculo")
-    referencias = {}
-    for c in lote:
-        ini, fin = _naive(c.intervalo_inicio), _naive(c.intervalo_fin)
-        tipo_id = tipos.get(c.tipo_vehiculo, tipos["otro"])
-        fila = db.scalar(select(ConteoVehicular).where(
-            ConteoVehicular.camara_id == c.camara_id, ConteoVehicular.zona_id == c.zona_id,
-            ConteoVehicular.tipo_vehiculo_id == tipo_id, ConteoVehicular.intervalo_inicio == ini))
-        if fila:
-            fila.cantidad += c.cantidad
-        else:
-            db.add(ConteoVehicular(
-                camara_id=c.camara_id, zona_id=c.zona_id, tipo_vehiculo_id=tipo_id,
-                intervalo_inicio=ini, intervalo_fin=fin, cantidad=c.cantidad))
-        db.flush()
-        referencias[(c.camara_id, c.zona_id, fin)] = True
-    db.commit()
-    alertas = sum(evaluar_umbrales(db, cam, zona, ref)
-                  for (cam, zona, ref) in sorted(referencias, key=lambda k: k[2]))
+    try:
+        alertas = registrar_conteos(db, [c.model_dump() for c in lote])
+    except ValueError as e:
+        raise HTTPException(500, str(e))
     return {"ok": True, "recibidos": len(lote), "alertas_generadas": alertas}
 
 

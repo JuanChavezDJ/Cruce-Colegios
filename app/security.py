@@ -21,6 +21,7 @@ TODOS = {
     "reportes.ver", "reportes.exportar",
     "validacion.ver", "validacion.gestionar",
     "admin.usuarios", "admin.configuracion",
+    "video.descensurar",          # ver rostros y placas SIN censura (dato sensible)
 }
 
 PERMISOS = {
@@ -57,4 +58,5 @@ ETIQUETAS_PERMISOS = {
     "validacion.gestionar": "Registrar validaciones de conteo",
     "admin.usuarios": "Administrar usuarios",
     "admin.configuracion": "Administrar cámaras y umbrales",
+    "video.descensurar": "Ver rostros y placas sin censura",
 }

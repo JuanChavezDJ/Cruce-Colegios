@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Calibrar cámara{% endblock %}
+{% block contenido %}
+<h1>Calibrar: {{ cam.nombre }}</h1>
+<p class="vacio" style="margin-top:-8px"><a href="/admin/configuracion">← Volver a cámaras y umbrales</a></p>
+
+{% if not motor_activo %}<div class="banner-vision">El motor de visión no está activo, por eso no hay imagen. Inicia el proyecto con <b>python run.py</b>.</div>{% endif %}
+
+<div class="calib-grid" data-cid="{{ cam.id }}">
+  <div class="card">
+    <div class="calib-caja" id="calib-caja">
+      <img id="calib-img" alt="Imagen actual de la cámara" src="/api/video/{{ cam.id }}/cuadro">
+      <canvas id="calib-canvas"></canvas>
+    </div>
+    <p class="vacio" id="calib-ayuda" style="margin:8px 0 0">Elige una herramienta y haz clic en la imagen: primer clic = inicio, segundo clic = fin.</p>
+  </div>
+
+  <div class="card">
+    <h2>Herramientas</h2>
+    <div class="seg" role="group" aria-label="Herramienta de dibujo">
+      <button type="button" data-tool="sentido" aria-pressed="true">Sentido de circulación</button>
+      <button type="button" data-tool="linea" aria-pressed="false">Línea de conteo</button>
+    </div>
+    <label for="calib-nombre" style="margin-top:12px">Nombre del sentido (ej. «Hacia la av. 6 de Marzo»)</label>
+    <input id="calib-nombre" maxlength="40" style="width:100%" placeholder="Hacia el norte">
+    <p class="vacio" style="font-size:12px">Dibuja la flecha <b>siguiendo la calle</b> en el sentido en que avanzan los vehículos, tal como se ve en la imagen (con su perspectiva). Si la calle tiene dos sentidos, dibuja una flecha por cada uno.</p>
+
+    <h2 style="margin-top:14px">Sentidos definidos</h2>
+    <ul id="calib-lista" class="calib-lista"></ul>
+    <h2 style="margin-top:14px">Línea de conteo</h2>
+    <p id="calib-linea" class="vacio" style="margin:0 0 6px">Predeterminada: horizontal a media altura.</p>
+    <button type="button" class="sec mini" id="calib-borrar-linea">Restablecer línea</button>
+
+    <div class="form-fila" style="margin-top:16px">
+      <button type="button" class="sec" id="calib-actualizar">Actualizar imagen</button>
+      <button type="button" id="calib-guardar">Guardar calibración</button>
+    </div>
+    <p id="calib-msg" class="vacio" role="status" style="margin-top:10px"></p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/js/calibrar.js?v={{ v('js/calibrar.js') }}"></script>{% endblock %}

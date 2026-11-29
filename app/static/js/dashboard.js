@@ -125,13 +125,20 @@ function dibujar(d) {
   pintarAlertas(d.alertas);
 }
 
+let cargando = false, repetirCarga = false;           // evita peticiones solapadas si el servidor tarda más que el sondeo
 async function cargar() {
   if (document.hidden) return;
+  if (cargando) { repetirCarga = true; return; }      // p. ej. cambió el filtro mientras había una petición en curso
+  cargando = true;
   try {
-    const r = await fetch('/api/dashboard/datos?' + consulta());
-    if (r.redirected) { location.href = '/login'; return; }
-    dibujar(await r.json());
+    const r = await fetch('/api/dashboard/datos?' + consulta(), { cache: 'no-store' });
+    if (r.redirected || r.status === 401) { location.href = '/login'; return; }
+    if (r.ok) dibujar(await r.json());
   } catch (e) { console.error('Error al actualizar datos', e); }
+  finally {
+    cargando = false;
+    if (repetirCarga) { repetirCarga = false; cargar(); }
+  }
 }
 
 /* ---------- Telemetría técnica ---------- */
@@ -220,27 +227,59 @@ async function cargarTelemetria() {
   } catch (e) { console.error('Error al actualizar telemetría', e); }
 }
 
-/* ---------- Vista previa de cámaras: solo se transmite lo que está visible ---------- */
+/* ---------- Video del servidor (anotado) con DVR: solo se transmite lo que está visible ---------- */
 const GIF_VACIO = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+let ESTADO = null;                                    // última respuesta de /api/vision/estado
+const ahoraServidor = () => (Date.now() + offsetMs) / 1000;
+const dvr = (fig) => fig._dvr || (fig._dvr = { modo: 'vivo', tc: 0, tReal: 0 });
+
+function contenidoAhora(fig) {                        // hora (epoch, s) del contenido que se está mostrando
+  const d = dvr(fig);
+  return d.modo === 'vivo' ? ahoraServidor() : d.modo === 'pausado' ? d.tc : d.tc + (ahoraServidor() - d.tReal);
+}
+function urlVideo(fig) {
+  const d = dvr(fig), cid = fig.dataset.cam;
+  if (d.modo === 'vivo') return `/api/video/${cid}/vivo`;
+  if (d.modo === 'pausado') return `/api/video/${cid}/cuadro?t=${d.tc.toFixed(3)}`;
+  return `/api/video/${cid}/reproduccion?desde=${d.tc.toFixed(3)}`;
+}
 function iniciarStream(fig) {
   const img = fig.querySelector('img');
   if (!img || fig._on) return;
   fig._on = true;
-  const sin = fig.querySelector('.cam-sin span');
-  sin.textContent = 'Conectando…';
-  img.src = fig.dataset.src + (fig._reintentos ? (fig.dataset.src.includes('?') ? '&' : '?') + 't=' + Date.now() : '');
+  fig.querySelector('.cam-sin span').textContent = 'Conectando…';
+  img.src = urlVideo(fig);
+  esperarPrimerCuadro(fig, img);
+}
+function marcarVivo(fig, img) {
+  if (!fig._on || fig.classList.contains('vivo')) return;
+  fig._reintentos = 0;
+  fig.classList.add('vivo');
+  if (img.naturalHeight > 1) setTxt(fig.querySelector('.res'), img.naturalHeight + 'p');
+}
+function esperarPrimerCuadro(fig, img) {              // en streams MJPEG el evento "load" no es fiable: se comprueba el tamaño decodificado
+  clearInterval(fig._vigia);
+  let intentos = 0;
+  fig._vigia = setInterval(() => {
+    if (!fig._on || ++intentos > 60) { clearInterval(fig._vigia); return; }
+    if (img.naturalWidth > 1) { marcarVivo(fig, img); clearInterval(fig._vigia); }
+  }, 250);
 }
 function detenerStream(fig) {
   const img = fig.querySelector('img');
   if (!img || !fig._on) return;
   fig._on = false;
-  clearTimeout(fig._retry);
+  clearTimeout(fig._retry); clearInterval(fig._vigia);
   img.src = GIF_VACIO;                                 // cierra la conexión MJPEG y libera memoria
   fig.classList.remove('vivo');
   fig.querySelector('.cam-sin span').textContent = 'En pausa (no visible)';
 }
+function recargarStream(fig) {                        // cambió el modo o la posición del DVR
+  const img = fig.querySelector('img');
+  if (img && fig._on) img.src = urlVideo(fig); else sincronizarStream(fig);
+}
 function sincronizarStream(fig) {
-  if (!fig.dataset.src) return;
+  if (fig.dataset.video !== '1') return;
   const debe = fig._vis !== false && fig._enPantalla !== false && !document.hidden;
   if (debe) iniciarStream(fig); else detenerStream(fig);
 }
@@ -251,22 +290,174 @@ function prepararStreams() {
   $$('.cam').forEach((fig) => {
     if (io) io.observe(fig);
     const img = fig.querySelector('img');
-    if (!img || !fig.dataset.src) return;
+    if (!img || fig.dataset.video !== '1') return;
     const res = fig.querySelector('.res'), sin = fig.querySelector('.cam-sin span');
-    img.addEventListener('load', () => {
-      if (!fig._on) return;                            // carga del GIF vacío al pausar
-      fig._reintentos = 0;
-      fig.classList.add('vivo');
-      if (img.naturalHeight > 1) setTxt(res, img.naturalHeight + 'p');
-    });
+    img.addEventListener('load', () => marcarVivo(fig, img));
     img.addEventListener('error', () => {
       if (!fig._on) return;
-      fig.classList.remove('vivo'); setTxt(res, '—'); sin.textContent = 'Sin señal del stream';
+      fig.classList.remove('vivo'); setTxt(res, '—');
+      const e = ESTADO && ESTADO.camaras[fig.dataset.cam];
+      sin.textContent = e ? (e.estado === 'sin_senal' ? 'Sin señal de la cámara' : 'Esperando video…') : 'Video no disponible en el servidor';
       fig._on = false; fig._reintentos = (fig._reintentos || 0) + 1;
       clearTimeout(fig._retry);
-      fig._retry = setTimeout(() => sincronizarStream(fig), Math.min(30000, 5000 * fig._reintentos));
+      fig._retry = setTimeout(() => sincronizarStream(fig), Math.min(15000, 2000 * fig._reintentos));
     });
   });
+}
+
+/* ---------- Controles: pausar, reanudar, ±10 s, en vivo ---------- */
+function accionDVR(fig, accion) {
+  const d = dvr(fig), ahora = ahoraServidor(), rango = fig._rango, actual = contenidoAhora(fig);
+  if (accion === 'pausar') {
+    if (d.modo === 'pausado') return;
+    d.tc = actual; d.modo = 'pausado';
+  } else if (accion === 'reanudar') {
+    if (d.modo !== 'pausado') return;
+    d.tReal = ahora; d.modo = 'reproduciendo';
+  } else if (accion === 'atras') {
+    if (!rango) return;
+    d.tc = Math.max(rango.desde, actual - 10); d.tReal = ahora;
+    if (d.modo === 'vivo') d.modo = 'reproduciendo';
+  } else if (accion === 'adelante') {
+    if (d.modo === 'vivo') return;
+    const destino = actual + 10;
+    if (destino >= ahora - 1.5) d.modo = 'vivo'; else { d.tc = destino; d.tReal = ahora; }
+  } else if (accion === 'vivo') {
+    d.modo = 'vivo';
+  }
+  recargarStream(fig);
+  actualizarControles(fig);
+}
+function actualizarControles(fig) {
+  const ctrl = fig.querySelector('.cam-ctrl');
+  if (!ctrl) return;
+  const d = dvr(fig), rango = fig._rango, actual = contenidoAhora(fig);
+  if (rango && d.modo === 'reproduciendo' && actual < rango.desde - 0.5) {      // el búfer ya descartó esa parte
+    d.tc = rango.desde; d.tReal = ahoraServidor(); recargarStream(fig);
+  }
+  const atras = rango ? Math.max(0, ahoraServidor() - actual) : 0;
+  fig.classList.toggle('diferido', d.modo !== 'vivo');
+  const set = (a, off) => { const b = ctrl.querySelector(`[data-dvr=${a}]`); if (b) b.disabled = off; };
+  set('pausar', d.modo === 'pausado');
+  set('reanudar', d.modo !== 'pausado');
+  set('atras', !rango || actual - rango.desde < 1);
+  set('adelante', d.modo === 'vivo');
+  set('vivo', d.modo === 'vivo');
+  setTxt(ctrl.querySelector('.dvr-estado'),
+    d.modo === 'vivo' ? 'EN VIVO' : `${d.modo === 'pausado' ? 'PAUSA' : 'DIFERIDO'} −${Math.round(atras)} s`);
+  const barra = ctrl.querySelector('.dvr-barra i');
+  if (barra && rango && rango.hasta > rango.desde) {
+    barra.style.width = Math.max(2, Math.min(100, ((actual - rango.desde) / (rango.hasta - rango.desde)) * 100)) + '%';
+  }
+}
+function iniciarControlesDVR() {
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dvr]');
+    if (b && !b.disabled) accionDVR(b.closest('.cam'), b.dataset.dvr);
+  });
+}
+
+/* ---------- Censura de rostros y placas (independiente) ---------- */
+function pintarCensura(est) {
+  const puede = est.puede_descensurar;
+  [['rostros', 'c-rostros', 'censurados', 'visibles'], ['placas', 'c-placas', 'censuradas', 'visibles']].forEach(([k, id, si, no]) => {
+    const b = $(id), cen = est.censura[k];
+    b.setAttribute('aria-pressed', String(cen));
+    b.querySelector('b').textContent = cen ? si : no;
+    b.disabled = cen && !puede;                        // descensurar requiere permiso
+    b.title = cen && !puede ? 'Requiere el permiso «Ver rostros y placas sin censura»' : (cen ? 'Clic para descensurar' : 'Clic para censurar');
+  });
+  $('c-nada').disabled = !puede || (!est.censura.rostros && !est.censura.placas);
+  $('c-nada').title = puede ? '' : 'Requiere el permiso «Ver rostros y placas sin censura»';
+  $('c-todo').disabled = est.censura.rostros && est.censura.placas;
+  setTxt($('c-aviso'), puede ? '' : 'Tu rol siempre ve rostros y placas censurados');
+}
+async function cambiarCensura(cambios) {
+  try {
+    const r = await fetch('/api/vision/censura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cambios) });
+    if (r.status === 403) { setTxt($('c-aviso'), 'No tienes permiso para descensurar'); return; }
+    const d = await r.json();
+    if (ESTADO) { ESTADO.censura = d.censura; pintarCensura(ESTADO); }
+  } catch (e) { console.error('No se pudo cambiar la censura', e); }
+}
+function iniciarCensura() {
+  ['c-rostros', 'c-placas'].forEach((id) => $(id).addEventListener('click', (e) => {
+    const b = e.currentTarget;
+    cambiarCensura({ [b.dataset.clave]: b.getAttribute('aria-pressed') !== 'true' });
+  }));
+  $('c-todo').addEventListener('click', () => cambiarCensura({ rostros: true, placas: true }));
+  $('c-nada').addEventListener('click', () => cambiarCensura({ rostros: false, placas: false }));
+}
+
+/* ---------- Estado de visión en tiempo real: vehículos, rangos de búfer, avisos ---------- */
+const FLECHA = '<svg class="dir-flecha" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
+function pintarVehiculos(est) {
+  const filas = [];
+  $$('.cam:not([hidden])[data-cam]').forEach((fig) => {
+    const c = est.camaras[fig.dataset.cam];
+    if (c) c.vehiculos.forEach((v) => filas.push({ cam: fig.dataset.nombre, v, calibrada: c.calibrada }));
+  });
+  filas.sort((a, b) => a.cam.localeCompare(b.cam) || a.v.id - b.v.id);
+  const tbody = $('veh-tbody');
+  tbody.replaceChildren();
+  if (!filas.length) {
+    const tr = document.createElement('tr'), td = document.createElement('td');
+    td.colSpan = 5; td.className = 'vacio'; td.textContent = 'Sin vehículos en las cámaras visibles'; tr.appendChild(td); tbody.appendChild(tr);
+  }
+  filas.slice(0, 40).forEach(({ cam, v }) => {
+    const tr = document.createElement('tr');
+    const celda = (txt) => { const td = document.createElement('td'); td.textContent = txt; tr.appendChild(td); return td; };
+    celda(cam); celda('#' + v.id);
+    const tt = celda(''); const tag = document.createElement('span'); tag.className = 'tag-tipo ' + v.tipo; tag.textContent = v.tipo; tt.appendChild(tag);
+    const td = celda(v.direccion || 'Calculando…');
+    if (v.vector) {
+      const w = document.createElement('span'); w.innerHTML = FLECHA;                       // icono estático
+      const sv = w.firstChild; sv.style.transform = `rotate(${Math.atan2(v.vector[1], v.vector[0])}rad)`; td.prepend(sv);
+    }
+    if (v.direccion && !v.calibrada && !['detenido'].includes(v.codigo_dir)) {
+      const s = document.createElement('span'); s.className = 'sin-calibrar'; s.textContent = ' (relativa a la cámara)'; td.appendChild(s);
+    }
+    celda(v.segundos < 60 ? `${Math.round(v.segundos)} s` : `${Math.floor(v.segundos / 60)} min`);
+    tbody.appendChild(tr);
+  });
+  const porTipo = {};
+  filas.forEach(({ v }) => { porTipo[v.tipo] = (porTipo[v.tipo] || 0) + 1; });
+  setTxt($('veh-resumen'), filas.length ? '· ' + Object.entries(porTipo).map(([t, n]) => `${n} ${t}`).join(', ') : '');
+  const sinCal = Object.values(est.camaras).some((c) => !c.calibrada);
+  setTxt($('veh-nota'), sinCal ? 'La dirección es relativa a la cámara hasta que un administrador calibre los sentidos de circulación (Configuración → Calibrar).' : '');
+}
+function pintarBanner(est) {
+  const b = $('banner-vision');
+  let msg = est.motor.error;
+  const lenta = Object.values(est.camaras).find((c) => c.estado === 'activo' && c.fps_camara != null && c.fps_camara < 8);
+  if (!msg && lenta) {
+    msg = `La cámara «${lenta.nombre}» envía solo ${lenta.fps_camara} fps${lenta.res_origen ? ' a ' + lenta.res_origen[0] + '×' + lenta.res_origen[1] : ''}: el límite está en el celular o en el WiFi, no en el sistema. En IP Webcam baja la resolución (640×480 o 800×600), la calidad (40-60 %) y acerca el celular al router.`;
+  }
+  if (!msg) {
+    const sinIA = Object.values(est.camaras).find((c) => c.ia === 'no_disponible');
+    if (sinIA) msg = `Detección con IA no disponible (${sinIA.ia_error || 'modelo no cargado'}). El video, el DVR y la censura siguen activos; instala: pip install ultralytics`;
+    else if (Object.values(est.camaras).some((c) => c.ia === 'cargando')) msg = 'Cargando el modelo de IA…';
+  }
+  b.hidden = !msg; if (msg) setTxt(b, msg);
+}
+async function cargarVision() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch('/api/vision/estado');
+    if (r.status === 401 || r.redirected) { location.href = '/login'; return; }
+    ESTADO = await r.json();
+    offsetMs = ESTADO.servidor_ms - Date.now();
+    $$('.cam[data-cam]').forEach((fig) => {
+      const c = ESTADO.camaras[fig.dataset.cam];
+      fig._rango = c && c.buffer ? c.buffer : null;
+      actualizarControles(fig);
+    });
+    const cams = Object.values(ESTADO.camaras).filter((c) => c.fps_camara != null);
+    setTxt($('t-cam'), cams.length ? cams.map((c) => `${c.fps_camara} fps${c.res_origen ? ' · ' + c.res_origen[0] + '×' + c.res_origen[1] : ''}`).join(' | ') : '—');
+    const ia = Object.values(ESTADO.camaras).map((c) => c.fps_ia).filter((v) => v != null);
+    setTxt($('t-ia'), ia.length ? `${(ia.reduce((a, b) => a + b, 0) / ia.length).toFixed(1)} det/s` : '—');
+    pintarCensura(ESTADO); pintarVehiculos(ESTADO); pintarBanner(ESTADO);
+  } catch (e) { console.error('Error al actualizar el estado de visión', e); }
 }
 
 /* ---------- Distribución de la cuadrícula: 1×1, 1×2 o 2×2 ---------- */
@@ -325,12 +516,12 @@ document.addEventListener('DOMContentLoaded', () => {
   gHoras = new Chart($('g-horas'), {
     type: 'bar',
     data: { labels: [], datasets: [{ label: 'Vehículos', data: [], backgroundColor: '#3b82f6', borderRadius: 4 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } },
   });
   gTipos = new Chart($('g-tipos'), {
     type: 'doughnut',
     data: { labels: [], datasets: [{ data: [], backgroundColor: COLORES, borderColor: '#101a2e' }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } } },
   });
 
   if (DEMO) $('tag-demo').hidden = false;
@@ -350,8 +541,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!document.hidden) { cargar(); cargarTelemetria(); }
   });
   tick(); setInterval(tick, 250);
+  iniciarControlesDVR(); iniciarCensura();
   iniciarVista();
-  cargar();
-  setInterval(cargar, 5000);              // tránsito: cada 5 s
+  cargar(); cargarVision();
+  setInterval(cargarVision, 1000);        // vehículos, dirección y búfer: cada 1 s
+  setInterval(cargar, 2000);              // tránsito y conteo vehicular: cada 2 s (el motor guarda cada ~1 s)
   setInterval(cargarTelemetria, 3000);    // estado técnico: cada 3 s
 });

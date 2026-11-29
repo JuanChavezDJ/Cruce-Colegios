@@ -40,6 +40,8 @@ class Camara(Base):
     url_stream: Mapped[str | None] = mapped_column(String(255))
     activa: Mapped[bool] = mapped_column(Boolean, default=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+    # {"linea": {"p1":[x,y],"p2":[x,y]}, "sentidos": [{"id","nombre","p1","p2"}]}, coordenadas normalizadas 0..1
+    calibracion: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class ZonaInteres(Base):

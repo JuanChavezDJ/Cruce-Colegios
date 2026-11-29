@@ -13,6 +13,7 @@
   <td class="acciones">
     <button type="button" class="mini sec" data-abrir="dlg-camara" data-accion="/admin/camaras/{{ c.id }}/editar"
       data-datos='{{ {"nombre": c.nombre, "ubicacion": c.ubicacion or "", "url_stream": c.url_stream or "", "activa": 1 if c.activa else 0}|tojson }}'>Editar</button>
+    <a class="btn sec mini" href="/admin/camaras/{{ c.id }}/calibrar" title="Definir sentidos de circulación y línea de conteo">Calibrar</a>
     <form method="post" action="/admin/camaras/{{ c.id }}/toggle" class="inline"><button class="mini sec">{{ 'Desactivar' if c.activa else 'Activar' }}</button></form>
     <form method="post" action="/admin/camaras/{{ c.id }}/eliminar" class="inline" data-confirmar="¿Eliminar la cámara {{ c.nombre }} con sus zonas y umbrales? Solo es posible si no tiene historial."><button class="mini peligro-btn">Eliminar</button></form>
   </td></tr>{% else %}<tr><td colspan="6" class="vacio">Aún no hay cámaras registradas</td></tr>{% endfor %}
@@ -84,4 +85,4 @@
   <div class="dlg-acc"><button type="button" class="sec" data-cerrar>Cancelar</button><button>Guardar cambios</button></div>
 </form></dialog>
 {% endblock %}
-{% block scripts %}<script src="/static/js/admin.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/admin.js?v={{ v('js/admin.js') }}"></script>{% endblock %}

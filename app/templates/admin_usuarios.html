@@ -59,4 +59,4 @@
   <div class="dlg-acc"><button type="button" class="sec" data-cerrar>Cancelar</button><button>Actualizar contraseña</button></div>
 </form></dialog>
 {% endblock %}
-{% block scripts %}<script src="/static/js/admin.js"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/admin.js?v={{ v('js/admin.js') }}"></script>{% endblock %}

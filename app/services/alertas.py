@@ -39,7 +39,7 @@ def evaluar_umbrales(db: Session, camara_id: int, zona_id: int, referencia: date
         if pendiente:
             continue
         db.add(Alerta(
-            umbral_id=u.id, camara_id=camara_id, generada_en=referencia,
+            umbral_id=u.id, camara_id=camara_id, generada_en=min(referencia, datetime.now()),
             valor_observado=total, valor_umbral=u.max_vehiculos, severidad=u.severidad,
         ))
         generadas += 1

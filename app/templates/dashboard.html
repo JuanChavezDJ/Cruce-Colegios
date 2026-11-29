@@ -19,6 +19,7 @@
 <div class="cc-layout">
   <div class="cc-main">
     <section aria-label="Cámaras IP">
+      <div id="banner-vision" class="banner-vision" role="status" hidden></div>
       <div class="cams-barra">
         <h2>Cámaras</h2>
         <div class="cams-ctrl">
@@ -34,23 +35,41 @@
           </div>
         </div>
       </div>
+      <div class="privacidad" role="group" aria-label="Privacidad: censura de rostros y placas vehiculares">
+        <span class="lbl">Privacidad</span>
+        <button type="button" class="tog" id="c-rostros" aria-pressed="true" data-clave="rostros">Rostros: <b>censurados</b></button>
+        <button type="button" class="tog" id="c-placas" aria-pressed="true" data-clave="placas">Placas: <b>censuradas</b></button>
+        <button type="button" class="sec mini" id="c-todo">Censurar todo</button>
+        <button type="button" class="sec mini" id="c-nada" data-permiso="{{ '1' if puede_descensurar else '0' }}">Descensurar todo</button>
+        <span class="vacio" id="c-aviso"></span>
+      </div>
       {% set vacias = [4 - vista|length, 0]|max %}
       <div class="cams l4" id="cams">
         {% for c in vista %}
-        <figure class="cam" data-cam="{{ c.id }}" data-nombre="{{ c.nombre }}" title="Doble clic para ampliar"
-                {% if c.preview_url %}data-src="{{ c.preview_url }}"{% endif %}>
-          <div class="cam-top">
-            <span class="cam-name">CÁMARA {{ loop.index }}: {{ c.nombre|upper }}<time class="reloj-sync">--:--:--</time></span>
-            <span class="chips"><span class="chip lat">~—ms</span><span class="chip res">—</span></span>
-          </div>
+        <figure class="cam" data-cam="{{ c.id }}" data-nombre="{{ c.nombre }}" data-video="{{ '1' if c.con_video else '0' }}" title="Doble clic para ampliar">
           <div class="cam-vista">
-            {% if c.preview_url %}<img alt="Vista de {{ c.nombre }}" referrerpolicy="no-referrer" decoding="async">{% endif %}
-            <div class="cam-sin"><b>SIN SEÑAL</b><span>{% if c.preview_url %}Conectando…{% else %}Sin vista previa en navegador{% endif %}</span></div>
+            <div class="cam-top">
+              <span class="cam-name">CÁMARA {{ loop.index }}: {{ c.nombre|upper }}<time class="reloj-sync">--:--:--</time></span>
+              <span class="chips"><span class="chip lat">~—ms</span><span class="chip res">—</span></span>
+            </div>
+            {% if c.con_video %}<img alt="Transmisión de {{ c.nombre }}" decoding="async">{% endif %}
+            <div class="cam-sin"><b>SIN SEÑAL</b><span>{% if c.con_video %}Conectando…{% else %}Cámara sin URL de stream{% endif %}</span></div>
+            <div class="cam-bot">
+              <span class="rec"><i></i><span class="rec-txt">REC</span></span>
+              <span class="chips"><span class="chip fps">— fps</span><span class="chip flujo">Sin datos</span></span>
+            </div>
           </div>
-          <div class="cam-bot">
-            <span class="rec"><i></i><span class="rec-txt">REC</span></span>
-            <span class="chips"><span class="chip fps">— fps</span><span class="chip flujo">Sin datos</span></span>
+          {% if c.con_video %}
+          <div class="cam-ctrl" role="group" aria-label="Controles de reproducción de {{ c.nombre }}">
+            <button type="button" data-dvr="atras" title="Retroceder 10 segundos" aria-label="Retroceder 10 segundos">« 10 s</button>
+            <button type="button" data-dvr="pausar" title="Pausar" aria-label="Pausar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z" fill="currentColor"/></svg>Pausar</button>
+            <button type="button" data-dvr="reanudar" title="Reanudar" aria-label="Reanudar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z" fill="currentColor"/></svg>Reanudar</button>
+            <button type="button" data-dvr="adelante" title="Avanzar 10 segundos" aria-label="Avanzar 10 segundos">10 s »</button>
+            <button type="button" data-dvr="vivo" class="btn-vivo" title="Volver al directo">En vivo</button>
+            <span class="dvr-estado" aria-live="polite">EN VIVO</span>
+            <div class="dvr-barra" title="Posición dentro del búfer de video"><i></i></div>
           </div>
+          {% endif %}
         </figure>
         {% endfor %}
         {% for i in range(vacias) %}
@@ -62,6 +81,14 @@
         {% endfor %}
       </div>
       <p class="vacio" style="margin:8px 0 0;font-size:12px">El conteo vehicular lo realizan los procesos del módulo de visión y no depende de las cámaras que veas aquí. Las cámaras fuera de pantalla no consumen video.</p>
+    </section>
+
+    <section class="card" id="panel-vehiculos" aria-label="Vehículos detectados">
+      <h2 class="panel-tit">Vehículos detectados ahora <small class="vacio" id="veh-resumen"></small></h2>
+      <div class="tabla-scroll"><table class="tabla-veh">
+        <thead><tr><th>Cámara</th><th>ID</th><th>Tipo</th><th>Dirección de circulación</th><th>En escena</th></tr></thead>
+        <tbody id="veh-tbody"><tr><td colspan="5" class="vacio">Esperando detecciones…</td></tr></tbody></table></div>
+      <p class="vacio" id="veh-nota" style="margin:8px 0 0;font-size:12px"></p>
     </section>
 
     <section aria-label="Conteo vehicular">
@@ -121,8 +148,10 @@
       <h2 class="panel-tit">Telemetría del sistema de IA
         <button class="tel-toggle" id="tel-btn" aria-expanded="true" aria-controls="tel-cuerpo">Detalle</button></h2>
       <div id="tel-cuerpo" class="tel">
-        <div><div class="fila"><span>Tasa de refresco (promedio)</span><b id="t-fps">—</b></div></div>
-        <div><div class="fila"><span title="Porcentaje de fotogramas descartados porque el detector no alcanzó a procesarlos">Búfer de sensores</span><b id="t-buf">—</b></div>
+        <div><div class="fila"><span title="Fotogramas por segundo del video que se muestra">Tasa de refresco (video)</span><b id="t-fps">—</b></div></div>
+        <div><div class="fila"><span title="Fotogramas por segundo y resolución que REALMENTE envía la cámara. Si es bajo, el cuello de botella es el celular o la red WiFi">Cámara (origen)</span><b id="t-cam">—</b></div></div>
+        <div><div class="fila"><span title="Detecciones de vehículos que realiza la IA por segundo (puede ser menor que el video)">Detección de IA</span><b id="t-ia">—</b></div></div>
+        <div><div class="fila"><span title="Carga de la IA: 100 % significa que el modelo no alcanza la tasa de detección configurada (baje VISION_IMGSZ o VISION_FPS_MAX)">Búfer de sensores (carga IA)</span><b id="t-buf">—</b></div>
           <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Uso de búfer"><i id="t-buf-bar"></i></div></div>
         <div class="fila"><span>Flujo de vídeo</span><b><span class="est" id="t-flujo">Sin datos</span></b></div>
         <div class="fila"><span>Cámaras en línea</span><b id="t-lin">—</b></div>
@@ -142,5 +171,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/js/dashboard.js"></script>
+<script src="/static/js/dashboard.js?v={{ v('js/dashboard.js') }}"></script>
 {% endblock %}

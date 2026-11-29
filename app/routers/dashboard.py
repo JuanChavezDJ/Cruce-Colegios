@@ -1,7 +1,6 @@
 import time
 from collections import defaultdict
 from datetime import date, datetime, time as hora, timedelta
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import RedirectResponse
@@ -11,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..config import INTERSECCION_ID, INTERSECCION_LAT, INTERSECCION_LON, TELEMETRIA_VENTANA_S
 from ..deps import get_db, requiere
 from ..models import Alerta, Camara, ConteoPeatonal, ConteoVehicular, MetricaSistema, Usuario
+from ..security import tiene_permiso
 from ..services import telemetria
 from ..templating import templates
 
@@ -22,17 +22,6 @@ GRUPOS = {"autos": {"auto"}, "motos": {"motocicleta"}, "buses": {"bus", "minibus
 LATENCIA_ALTA_MS, FPS_BAJO, BUFFER_ALTO = 1000, 3, 95
 
 
-def _url_vista_previa(url: str | None) -> str | None:
-    """Solo se expone al navegador una URL http(s) SIN credenciales (p. ej. MJPEG de IP Webcam).
-    RTSP u otras (que el navegador no reproduce, o que traen usuario:clave) no se envían al HTML."""
-    if not url:
-        return None
-    u = urlparse(url.strip())
-    if u.scheme in ("http", "https") and u.hostname and "@" not in u.netloc:
-        return url.strip()
-    return None
-
-
 @router.get("/")
 def raiz():
     return RedirectResponse("/dashboard", 303)
@@ -42,11 +31,11 @@ def raiz():
 def dashboard(request: Request, user: Usuario = Depends(requiere("dashboard.ver")),
               db: Session = Depends(get_db)):
     camaras = db.scalars(select(Camara).where(Camara.activa.is_(True)).order_by(Camara.id)).all()
-    vista = [{"id": c.id, "nombre": c.nombre, "ubicacion": c.ubicacion,
-              "preview_url": _url_vista_previa(c.url_stream)} for c in camaras]
+    vista = [{"id": c.id, "nombre": c.nombre, "ubicacion": c.ubicacion, "con_video": bool(c.url_stream)}
+             for c in camaras]
     return templates.TemplateResponse(request, "dashboard.html", {
         "user": user, "activo": "dashboard", "camaras": camaras, "vista": vista,
-        "hoy": date.today().isoformat(),
+        "hoy": date.today().isoformat(), "puede_descensurar": tiene_permiso(user.rol.nombre, "video.descensurar"),
         "interseccion": {"id": INTERSECCION_ID, "lat": INTERSECCION_LAT, "lon": INTERSECCION_LON}})
 
 

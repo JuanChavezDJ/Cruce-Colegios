@@ -12,6 +12,7 @@ from ..deps import get_db, requiere
 from ..models import (Alerta, Camara, ConteoPeatonal, ConteoVehicular, MetricaSistema, Rol, UmbralAlerta,
                       Usuario, ValidacionConteo, ZonaInteres)
 from ..security import (DESCRIPCION_ROLES, ETIQUETAS_PERMISOS, MIN_PASSWORD, PERMISOS, TODOS, hash_password)
+from ..services.motor_vision import motor
 from ..templating import templates
 
 router = APIRouter(prefix="/admin")
@@ -38,6 +39,14 @@ def _ocultar(url: str | None) -> str:
     except ValueError:
         return "(URL inválida)"
     return url
+
+
+def _sincronizar():
+    """Aplica de inmediato los cambios de cámaras al motor de visión (inicia/detiene/reconfigura)."""
+    try:
+        motor.sincronizar()
+    except Exception:
+        pass
 
 
 def _entero(valor: str, nombre: str, minimo: int, maximo: int) -> int:
@@ -219,6 +228,7 @@ def crear_camara(nombre: str = Form(...), ubicacion: str = Form(""), url_stream:
     # Zona por defecto (cuadro completo) para que el contador pueda registrar conteos desde el primer momento
     db.add(ZonaInteres(camara_id=cam.id, nombre="Cruce principal", tipo="vehicular", poligono=POLIGONO_COMPLETO))
     db.commit()
+    _sincronizar()
     return _volver("/admin/configuracion", "Cámara creada con una zona de conteo por defecto")
 
 
@@ -236,6 +246,7 @@ def editar_camara(cid: int, nombre: str = Form(...), ubicacion: str = Form(""), 
         return _volver("/admin/configuracion", str(e))
     cam.activa = activa == "1"
     db.commit()
+    _sincronizar()
     return _volver("/admin/configuracion", "Cámara actualizada")
 
 
@@ -247,6 +258,7 @@ def activar_camara(cid: int, user: Usuario = Depends(requiere("admin.configuraci
         raise HTTPException(404)
     cam.activa = not cam.activa
     db.commit()
+    _sincronizar()
     return _volver("/admin/configuracion", "Cámara activada" if cam.activa else "Cámara desactivada")
 
 
@@ -269,6 +281,7 @@ def eliminar_camara(cid: int, user: Usuario = Depends(requiere("admin.configurac
     db.execute(delete(ZonaInteres).where(ZonaInteres.camara_id == cid))
     db.delete(cam)
     db.commit()
+    _sincronizar()
     return _volver("/admin/configuracion", "Cámara eliminada")
 
 
